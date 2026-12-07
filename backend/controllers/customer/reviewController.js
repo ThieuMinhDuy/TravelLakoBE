@@ -2,6 +2,7 @@ import asyncHandler from 'express-async-handler';
 import mongoose from 'mongoose';
 import Review from '../../models/reviewModel.js';
 import { httpError, ERROR_CODES } from '../../utils/httpError.js';
+import { normalizeReviewRating, normalizeReviewComment } from '../../utils/reviewValidation.js';
 import {
   findPlace,
   getPlaceModel,
@@ -76,11 +77,14 @@ const getMyReviews = asyncHandler(async (req, res) => {
 // @route   POST /api/reviews
 // @access  Private
 const createReview = asyncHandler(async (req, res) => {
-  const { itemType, itemId, rating, comment } = req.body;
+  const { itemType, itemId, rating, comment } = req.body ?? {};
 
   if (!itemType || !itemId || !rating || !comment) {
     throw httpError(res, 400, 'Vui lòng chọn số sao và nhập nội dung đánh giá', ERROR_CODES.MISSING_FIELDS);
   }
+
+  const normalizedRating = normalizeReviewRating(rating);
+  const normalizedComment = normalizeReviewComment(comment);
 
   const typeMatch = matchPlaceType(itemType);
   if (!typeMatch) {
@@ -108,8 +112,8 @@ const createReview = asyncHandler(async (req, res) => {
     user: req.user._id,
     itemType: typeMatch,
     itemId,
-    rating: Number(rating),
-    comment
+    rating: normalizedRating,
+    comment: normalizedComment,
   });
 
   await review.save();
