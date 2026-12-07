@@ -62,6 +62,8 @@ const hotelSchema = mongoose.Schema(
   }
 );
 
+hotelSchema.index({ city: 1, _id: 1 });
+
 const Hotel = mongoose.model('Hotel', hotelSchema);
 
 export default Hotel;

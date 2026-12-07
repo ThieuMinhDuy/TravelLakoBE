@@ -5,6 +5,7 @@
   "description": "MERN authentication system",
   "main": "server.js",
   "scripts": {
+    "test": "node --test",
     "start": "node server.js",
     "server": "nodemon server.js",
     "client": "npm run dev --prefix ../frontend",

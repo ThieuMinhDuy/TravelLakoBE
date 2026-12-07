@@ -56,6 +56,8 @@ const cafeSchema = mongoose.Schema(
   }
 );
 
+cafeSchema.index({ city: 1, _id: 1 });
+
 const Cafe = mongoose.model('Cafe', cafeSchema);
 
 export default Cafe;
