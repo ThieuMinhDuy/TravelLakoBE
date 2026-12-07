@@ -117,7 +117,7 @@ const registerUser = asyncHandler(async (req, res) => {
       // Gửi email OTP
       await sendEmail({
         to: email,
-        subject: 'Mã xác thực đăng ký tài khoản - TravelLako',
+        subject: 'Mã xác thực đăng ký tài khoản - TripMate',
         html: `<h3>Chào ${trimmedName},</h3>
                <p>Mã OTP để xác thực tài khoản đăng ký của bạn là: <b>${otpCode}</b></p>
                <p>Mã này có hiệu lực trong vòng 5 phút.</p>`,
@@ -144,9 +144,9 @@ const registerUser = asyncHandler(async (req, res) => {
     // Gửi email OTP
     await sendEmail({
       to: email,
-      subject: 'Mã xác thực đăng ký tài khoản - TravelLako',
+      subject: 'Mã xác thực đăng ký tài khoản - TripMate',
       html: `<h3>Chào ${name},</h3>
-             <p>Cảm ơn bạn đã đăng ký tài khoản tại TravelLako.</p>
+             <p>Cảm ơn bạn đã đăng ký tài khoản tại TripMate.</p>
              <p>Mã OTP để xác thực tài khoản của bạn là: <b>${otpCode}</b></p>
              <p>Mã này có hiệu lực trong vòng 5 phút.</p>`,
     });
@@ -437,7 +437,7 @@ const resendOTP = asyncHandler(async (req, res) => {
 
   await sendEmail({
     to: email,
-    subject: 'Gửi lại mã xác thực - TravelLako',
+    subject: 'Gửi lại mã xác thực - TripMate',
     html: `<h3>Xin chào ${user.name},</h3>
            <p>Mã OTP mới của bạn là: <b>${otpCode}</b></p>
            <p>Mã này có hiệu lực trong vòng 5 phút.</p>`,
@@ -472,7 +472,7 @@ const forgotPassword = asyncHandler(async (req, res) => {
 
   await sendEmail({
     to: email,
-    subject: 'Yêu cầu đặt lại mật khẩu - TravelLako',
+    subject: 'Yêu cầu đặt lại mật khẩu - TripMate',
     html: `<h3>Xin chào ${user.name},</h3>
            <p>Bạn vừa yêu cầu đặt lại mật khẩu.</p>
            <p>Mã OTP của bạn là: <b>${otpCode}</b></p>

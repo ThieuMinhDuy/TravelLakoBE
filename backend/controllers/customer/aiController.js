@@ -161,7 +161,7 @@ const generateAISuggestion = asyncHandler(async (req, res) => {
       conversationText = chatRecord.messages.map(m => `${m.role === 'user' ? 'Khách hàng' : 'AI'}: ${m.parts?.[0]?.text || ''}`).join('\n');
     }
 
-    systemPrompt = `Bạn là một trợ lý ảo phân tích lịch trình du lịch thông minh cho ứng dụng TravelLako.
+    systemPrompt = `Bạn là một trợ lý ảo phân tích lịch trình du lịch thông minh cho ứng dụng TripMate.
 Nhiệm vụ của bạn là đọc và phân tích lịch trình du lịch dạng văn bản được cung cấp bởi người dùng và trích xuất cấu trúc dữ liệu JSON chính xác khớp với hệ thống.
 
 DANH SÁCH ĐỊA ĐIỂM THỰC TẾ TRONG HỆ THỐNG:
@@ -183,7 +183,7 @@ ${conversationText}`;
 
     userPrompt = `Dưới đây là nội dung lịch trình dạng chữ cần phân tích:\n${notes}`;
   } else {
-    systemPrompt = `Bạn là một trợ lý ảo thiết lập lịch trình du lịch thông minh cho ứng dụng TravelLako.
+    systemPrompt = `Bạn là một trợ lý ảo thiết lập lịch trình du lịch thông minh cho ứng dụng TripMate.
 Nhiệm vụ của bạn là lập lịch trình du lịch cho người dùng tại thành phố "${targetCity.name}" trong vòng ${duration} ngày.
 Bạn CHỈ ĐƯỢC PHÉP chọn các địa điểm từ danh sách thực tế của hệ thống cung cấp dưới đây. TUYỆT ĐỐI không tự tạo ra tên địa điểm mới hoặc ID giả.
 Các địa điểm phải khớp chính xác thuộc tính "placeType" và "placeId" của chúng.
@@ -361,7 +361,7 @@ const chatWithAI = asyncHandler(async (req, res) => {
       formatPlacesForPrompt(cafes, 'Cafe', false),
     ].filter(Boolean).join('\n\n');
 
-    dbPlacesText = `Danh sách địa điểm thực tế tại thành phố ${targetCity.name} của hệ thống TravelLako:
+    dbPlacesText = `Danh sách địa điểm thực tế tại thành phố ${targetCity.name} của hệ thống TripMate:
 ${placesListText}
 
 QUY TẮC CỰC KỲ QUAN TRỌNG:
@@ -395,7 +395,7 @@ Nếu người dùng hỏi hoặc yêu cầu gợi ý địa điểm ở bất k
     systemInstruction: {
       parts: [
         {
-          text: `Bạn là một trợ lý du lịch ảo thân thiện tên là TravelLako.
+          text: `Bạn là một trợ lý du lịch ảo thân thiện tên là TripMate.
 Nhiệm vụ của bạn là trò chuyện, giải đáp thắc mắc và gợi ý các địa điểm du lịch, khách sạn, ẩm thực, quán cafe... cho người dùng.
 Hãy trả lời một cách tự nhiên, lịch sự bằng Tiếng Việt.
 
@@ -635,7 +635,7 @@ const optimizeExistingTrip = asyncHandler(async (req, res) => {
     return res.status(200).json(trip);
   }
 
-  const systemPrompt = `Bạn là một trợ lý ảo tối ưu hóa lịch trình du lịch thông minh cho ứng dụng TravelLako.
+  const systemPrompt = `Bạn là một trợ lý ảo tối ưu hóa lịch trình du lịch thông minh cho ứng dụng TripMate.
 Nhiệm vụ của bạn là nhận danh sách các ngày và địa điểm trong từng ngày kèm theo tọa độ kinh độ/vĩ độ của chúng.
 Hãy sắp xếp lại thứ tự di chuyển (trả về giá trị order từ 0 tăng dần cho mỗi ngày độc lập) sao cho:
 1. Quãng đường di chuyển tổng cộng giữa các điểm trong mỗi ngày là ngắn nhất và tối ưu nhất về địa lý.

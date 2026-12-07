@@ -5,7 +5,7 @@
 // lúc báo 429 theo IP), nên gọi song song nhiều máy chủ, máy chủ nào lỗi thì nghỉ rồi gọi lại, có hạn chót tổng.
 import { HttpError, ERROR_CODES } from './httpError.js';
 
-const USER_AGENT = 'TravelLakoPlannerAgent/1.0';
+const USER_AGENT = 'TripMatePlannerAgent/1.0';
 
 // FE nhận diện lỗi này bằng code OSM_UNAVAILABLE, không dựa vào câu chữ
 const OSM_BUSY_MESSAGE = 'Máy chủ OpenStreetMap đang bận hoặc không phản hồi, vui lòng thử lại sau ít phút';

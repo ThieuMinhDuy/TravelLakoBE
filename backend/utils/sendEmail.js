@@ -17,7 +17,7 @@ const sendEmail = async ({ to, subject, html }) => {
       },
       body: JSON.stringify({
         sender: {
-          name: 'TravelLako',
+          name: 'TripMate',
           email: senderEmail,
         },
         to: [{ email: to }],
