@@ -139,3 +139,14 @@ test('Explore returns effective filter values and valid sort options for filter 
   assert.equal(all.body.sort, 'recommended');
   assert.ok(all.body.availableSorts.every((option) => !option.value.startsWith('price_')));
 });
+
+test('Explore handoff Swagger documents home, details, minRating and frontend metadata', () => {
+  const home = swaggerSpec.paths['/explore/home'].get;
+  assert.equal(home.parameters.find((param) => param.name === 'limit').schema.maximum, 12);
+  const details = swaggerSpec.paths['/explore/places/{type}/{id}'].get.responses['200'].content['application/json'].schema;
+  assert.equal(details.properties.presentation.$ref, '#/components/schemas/ExplorePresentation');
+  const directory = swaggerSpec.paths['/explore/places/{type}'].get;
+  assert.ok(directory.parameters.some((param) => param.name === 'minRating'));
+  assert.equal(directory.responses['200'].content['application/json'].schema.$ref, '#/components/schemas/ExplorePlacePage');
+  assert.ok(swaggerSpec.components.schemas.ExplorePresentation.properties.sharePath);
+});
