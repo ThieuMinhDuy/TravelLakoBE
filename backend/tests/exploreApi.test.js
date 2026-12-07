@@ -125,3 +125,17 @@ test('Explore rejects invalid review-score thresholds without querying the datab
   assert.equal((await get('/all?minRating=4&minRating=5')).status, 400);
   assert.equal(aggregate.mock.callCount(), 0);
 });
+
+test('Explore returns effective filter values and valid sort options for filter chips', async () => {
+  mock.method(Hotel, 'aggregate', async () => [{ metadata: [], places: [] }]);
+  const { body } = await get('/hotel?search=%20Khach%20san%20&minPrice=0&maxPrice=1000000&stars=4&minRating=4.5&sort=price_asc&ignored=x');
+  assert.equal(body.sort, 'price_asc');
+  assert.deepEqual(body.appliedFilters, { type: 'hotel', search: 'Khach san', minPrice: 0, maxPrice: 1000000, stars: 4, minRating: 4.5 });
+  assert.ok(body.availableSorts.some((option) => option.value === 'price_asc'));
+  assert.equal(body.appliedFilters.ignored, undefined);
+
+  mock.method(Attraction, 'aggregate', async () => [{ metadata: [], places: [] }]);
+  const all = await get('/all?minPrice=0');
+  assert.equal(all.body.sort, 'recommended');
+  assert.ok(all.body.availableSorts.every((option) => !option.value.startsWith('price_')));
+});

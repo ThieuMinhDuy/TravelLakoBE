@@ -6,6 +6,7 @@ import { parsePagination, paginationMetadata } from '../../utils/pagination.js';
 import { HttpError, ERROR_CODES } from '../../utils/httpError.js';
 import { exploreSources, unionExploreSources, exploreCityStages } from '../../utils/exploreQuery.js';
 import { explorePresentation } from '../../utils/explorePresentation.js';
+import { exploreFilterMetadata } from '../../utils/exploreFilters.js';
 
 // Read-only Explore endpoint: no changes to schemas or existing places/profile/trip APIs.
 const getExplorePlaces = asyncHandler(async (req, res) => {
@@ -38,7 +39,10 @@ const getExplorePlaces = asyncHandler(async (req, res) => {
   ];
   const [result] = await sources[0].Model.aggregate(pipeline);
   const total = result?.metadata[0]?.total ?? 0;
-  res.json({ total, places: result?.places ?? [], ...paginationMetadata(total, pagination) });
+  res.json({
+    total, places: result?.places ?? [], ...paginationMetadata(total, pagination),
+    ...exploreFilterMetadata(kind, req.query),
+  });
 });
 
 const getExplorePlace = asyncHandler(async (req, res) => {
