@@ -116,3 +116,98 @@ test('POST accepts the 2000-character boundary after trimming', async () => {
   assert.equal(status, 201);
   assert.equal(body.review.comment, comment);
 });
+
+test('POST still requires authentication before evaluating review content', async () => {
+  const find = mock.method(Review, 'findOne', async () => { throw new Error('must not query reviews'); });
+  const { status, body } = await request({ ...validBody, rating: 3.5 }, { auth: false });
+  assert.equal(status, 401);
+  assert.equal(body.code, 'AUTH_REQUIRED');
+  assert.equal(find.mock.callCount(), 0);
+});
+
+test('POST retains missing-field errors without writing a review', async () => {
+  const save = mock.method(Review.prototype, 'save', async () => { throw new Error('must not save'); });
+  for (const input of [
+    {}, [], { ...validBody, itemType: '' }, { ...validBody, itemId: '' },
+    { ...validBody, rating: null }, { ...validBody, rating: '' },
+    { ...validBody, comment: null }, { ...validBody, comment: '' },
+  ]) {
+    const { status, body } = await request(input);
+    assert.equal(status, 400);
+    assert.equal(body.code, 'MISSING_FIELDS');
+  }
+  assert.equal(save.mock.callCount(), 0);
+});
+
+test('POST retains duplicate-review rejection for otherwise valid content', async () => {
+  mock.method(Hotel, 'findById', async () => ({ _id: placeId }));
+  mock.method(Review, 'findOne', async () => ({ _id: 'existing-review' }));
+  const save = mock.method(Review.prototype, 'save', async () => { throw new Error('must not save'); });
+  const { status, body } = await request(validBody);
+  assert.equal(status, 400);
+  assert.equal(body.code, 'REVIEW_EXISTS');
+  assert.equal(save.mock.callCount(), 0);
+});
+
+test('POST keeps existing place-type and missing-place error codes', async () => {
+  const invalidType = await request({ ...validBody, itemType: 'unknown' });
+  assert.equal(invalidType.status, 400);
+  assert.equal(invalidType.body.code, 'INVALID_PLACE_TYPE');
+  mock.method(Hotel, 'findById', async () => null);
+  const missingPlace = await request(validBody);
+  assert.equal(missingPlace.status, 404);
+  assert.equal(missingPlace.body.code, 'PLACE_NOT_FOUND');
+});
+
+test('POST continues accepting the JWT cookie used by existing clients', async () => {
+  mock.method(Hotel, 'findById', async () => ({ _id: placeId }));
+  mock.method(Review, 'findOne', async () => null);
+  mock.method(Review.prototype, 'save', async function () { await this.validate(); return this; });
+  mock.method(Review, 'find', async () => [{ rating: 5 }]);
+  mock.method(Hotel, 'findByIdAndUpdate', async () => {});
+  const { status, body } = await request(validBody, { auth: false, headers: { Cookie: `jwt=${token}` } });
+  assert.equal(status, 201);
+  assert.equal(body.review.rating, 5);
+});
+
+test('GET public reviews keeps its envelope and does not normalize existing database records', async () => {
+  const legacyReviews = [{ _id: 'legacy-review', rating: 3.5, comment: '  Nội dung cũ  ' }];
+  let filter;
+  mock.method(Review, 'find', (query) => {
+    filter = query;
+    return { populate: () => ({ sort: async () => legacyReviews }) };
+  });
+  const { status, body } = await request(undefined, { method: 'GET', path: `/hotel/${placeId}`, auth: false });
+  assert.equal(status, 200);
+  assert.deepEqual(body, { total: 1, reviews: legacyReviews });
+  assert.deepEqual(filter, { itemId: placeId, itemType: 'Hotel' });
+});
+
+test('GET my reviews retains its envelope and excludes places already deleted', async () => {
+  const activeReview = { _id: 'my-review', rating: 5, comment: 'Rất tốt', itemId: { _id: placeId } };
+  mock.method(Review, 'find', () => ({
+    select: () => ({ populate: () => ({ sort: async () => [activeReview, { _id: 'orphan', itemId: null }] }) }),
+  }));
+  const { status, body } = await request(undefined, { method: 'GET', path: '/me' });
+  assert.equal(status, 200);
+  assert.deepEqual(body, { total: 1, reviews: [activeReview] });
+});
+
+test('DELETE still enforces review ownership and returns the existing success response', async () => {
+  const reviewId = '507f1f77bcf86cd799439022';
+  const find = mock.method(Review, 'findById', async () => ({ user: 'another-user' }));
+  const remove = mock.method(Review, 'deleteOne', async () => ({ deletedCount: 1 }));
+  const forbidden = await request(undefined, { method: 'DELETE', path: `/${reviewId}` });
+  assert.equal(forbidden.status, 403);
+  assert.equal(forbidden.body.code, 'NOT_OWNER');
+  assert.equal(remove.mock.callCount(), 0);
+
+  find.mock.mockImplementation(async () => ({ user: userId, itemId: placeId, itemType: 'Hotel' }));
+  mock.method(Review, 'find', async () => []);
+  const update = mock.method(Hotel, 'findByIdAndUpdate', async () => {});
+  const success = await request(undefined, { method: 'DELETE', path: `/${reviewId}` });
+  assert.equal(success.status, 200);
+  assert.deepEqual(success.body, { message: 'Đã xóa đánh giá' });
+  assert.equal(remove.mock.callCount(), 1);
+  assert.deepEqual(update.mock.calls[0].arguments, [placeId, { rating: 0, numReviews: 0 }]);
+});
