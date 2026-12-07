@@ -105,3 +105,23 @@ test('Explore detail rejects invalid types and preserves PLACE_NOT_FOUND for mis
   mock.method(Hotel, 'findById', () => ({ populate: () => ({ lean: async () => null }) }));
   assert.equal((await get('/hotel/507f1f77bcf86cd799439011')).status, 404);
 });
+
+test('Explore separates community score thresholds from hotel stars in every source before counting', async () => {
+  let stages;
+  mock.method(Attraction, 'aggregate', async (pipeline) => { stages = pipeline; return [{ metadata: [], places: [] }]; });
+  const { status } = await get('/all?minRating=4.5&stars=3');
+  assert.equal(status, 200);
+  const branches = [stages, ...stages.filter((stage) => stage.$unionWith).map((stage) => stage.$unionWith.pipeline)];
+  for (const branch of branches) {
+    assert.deepEqual(branch[0].$match.rating, { $gte: 4.5 });
+    assert.equal(branch[0].$match.stars, branch[1].$set.kind === 'hotel' ? 3 : undefined);
+  }
+});
+
+test('Explore rejects invalid review-score thresholds without querying the database', async () => {
+  mock.method(console, 'error', () => {});
+  const aggregate = mock.method(Attraction, 'aggregate', () => { throw new Error('must not query'); });
+  for (const value of ['-1', '6', 'abc', '', 'Infinity']) assert.equal((await get(`/all?minRating=${value}`)).status, 400);
+  assert.equal((await get('/all?minRating=4&minRating=5')).status, 400);
+  assert.equal(aggregate.mock.callCount(), 0);
+});
