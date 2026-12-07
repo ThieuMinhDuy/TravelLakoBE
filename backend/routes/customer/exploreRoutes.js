@@ -1,7 +1,9 @@
 import express from 'express';
 import { getExplorePlaces } from '../../controllers/customer/exploreController.js';
+import { getExploreHome } from '../../controllers/customer/exploreHomeController.js';
 
 const router = express.Router();
+router.get('/home', getExploreHome);
 /**
  * @swagger
  * /explore/places/{type}:
