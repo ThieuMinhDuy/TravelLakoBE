@@ -5,6 +5,7 @@ import exploreRoutes from '../routes/customer/exploreRoutes.js';
 import Hotel from '../models/hotelModel.js';
 import Attraction from '../models/attractionModel.js';
 import { errorHandler } from '../middleware/errorMiddleware.js';
+import swaggerSpec from '../docs/swagger.js';
 
 let server;
 let base;
@@ -68,4 +69,12 @@ test('Explore rejects unsafe sorting, unknown types and price sorting across mix
     assert.equal((await get(path)).status, 400, path);
   }
   assert.equal(query.mock.callCount(), 0);
+});
+
+test('Explore Swagger exposes the dedicated namespace and all sorting modes', () => {
+  const operation = swaggerSpec.paths['/explore/places/{type}'].get;
+  assert.deepEqual(operation.parameters.find((param) => param.name === 'sort').schema.enum,
+    ['recommended', 'rating_desc', 'reviews_desc', 'price_asc', 'price_desc']);
+  assert.ok(swaggerSpec.paths['/places/{type}']);
+  assert.ok(swaggerSpec.paths['/places/search']);
 });
