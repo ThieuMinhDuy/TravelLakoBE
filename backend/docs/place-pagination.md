@@ -20,7 +20,7 @@
 
 Gửi `page` hoặc `limit` để bật phân trang; giá trị còn thiếu mặc định là `page=1`, `limit=12`. Không gửi cả hai thì API giữ nguyên `{ total, places }` chứa toàn bộ danh sách để các client cũ vẫn chạy. Chế độ tương thích này chưa giảm dữ liệu tải về của FE cũ.
 
-`page/limit` phải là số nguyên dương, `limit <= 100`. Giá phải không âm, min <= max; sao khách sạn là số nguyên 1–5; city phải là ObjectId hợp lệ. Tham số sai trả HTTP 400 với `code: VALIDATION_ERROR`. Trang vượt số trang trả mảng rỗng và giữ `page` yêu cầu. Không có kết quả thì `totalPages=0`.
+Khi bật phân trang, `page/limit` phải là số nguyên dương, `limit <= 100`. Giá phải không âm, min <= max; sao khách sạn là số nguyên 1–5; city phải là ObjectId hợp lệ. Tham số sai trả HTTP 400 với `code: VALIDATION_ERROR`. Trang vượt số trang trả mảng rỗng và giữ `page` yêu cầu. Không có kết quả thì `totalPages=0`. Request không gửi page/limit giữ cả cách xử lý bộ lọc và response cũ.
 
 ## Chế độ tất cả loại hình
 
@@ -34,7 +34,7 @@ API này luôn phân trang. Database gộp 4 collection bằng `$unionWith`, sau
 - `stars` chỉ lọc hotel; `cuisineType` chỉ lọc restaurant. Các loại còn lại vẫn được giữ, giống cách FE đang tổng hợp.
 - `/api/places/search` vẫn trả nhóm kết quả gợi ý như trước, không dùng làm API phân trang danh sách.
 
-Yêu cầu MongoDB 4.4 trở lên (`$unionWith`). Index `{ city: 1, _id: 1 }` được khai báo trên 4 model để hỗ trợ lọc thành phố; cần bảo đảm môi trường deploy đã tạo index. Offset lớn vẫn có chi phí skip; cân nhắc cursor khi dữ liệu lớn và không cần nhảy đến trang bất kỳ.
+Yêu cầu MongoDB 4.4 trở lên (`$unionWith`). Thay đổi này không sửa schema hoặc index của model dùng chung. Offset lớn vẫn có chi phí skip; cân nhắc cursor khi dữ liệu lớn và không cần nhảy đến trang bất kỳ.
 
 ## Tích hợp FE Explore
 

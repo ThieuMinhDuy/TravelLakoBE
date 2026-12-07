@@ -56,8 +56,6 @@ const attractionSchema = mongoose.Schema(
   }
 );
 
-attractionSchema.index({ city: 1, _id: 1 });
-
 const Attraction = mongoose.model('Attraction', attractionSchema);
 
 export default Attraction;

@@ -60,8 +60,6 @@ const restaurantSchema = mongoose.Schema(
   }
 );
 
-restaurantSchema.index({ city: 1, _id: 1 });
-
 const Restaurant = mongoose.model('Restaurant', restaurantSchema);
 
 export default Restaurant;

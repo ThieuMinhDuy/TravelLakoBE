@@ -26,8 +26,8 @@ const getPlaces = asyncHandler(async (req, res) => {
   }
 
   const pagination = parsePagination(req.query);
-  const query = buildPlaceFilter(type, req.query);
   if (pagination) {
+    const query = buildPlaceFilter(type, req.query);
     const [places, total] = await Promise.all([
       Model.find(query).sort({ _id: 1 }).skip(pagination.skip).limit(pagination.limit)
         .populate('city', 'name').lean(),
@@ -36,7 +36,58 @@ const getPlaces = asyncHandler(async (req, res) => {
     return res.json({ total, places, ...paginationMetadata(total, pagination) });
   }
 
-  const places = await Model.find(query).populate('city', 'name').lean();
+  // Preserve the original filter and response behavior for clients not opting into pagination.
+  const query = {};
+
+  if (req.query.city) {
+    query.city = req.query.city;
+  }
+
+  if (req.query.search) {
+    query.name = { $regex: escapeRegex(req.query.search), $options: 'i' };
+  }
+
+  const typeLower = type.toLowerCase();
+
+  if (typeLower === 'hotel') {
+    if (req.query.stars) {
+      query.stars = Number(req.query.stars);
+    }
+    if (req.query.minPrice || req.query.maxPrice) {
+      query.pricePerNight = {};
+      if (req.query.minPrice) query.pricePerNight.$gte = Number(req.query.minPrice);
+      if (req.query.maxPrice) query.pricePerNight.$lte = Number(req.query.maxPrice);
+    }
+  }
+
+  if (typeLower === 'attraction') {
+    if (req.query.minFee || req.query.maxFee) {
+      query.admissionFee = {};
+      if (req.query.minFee) query.admissionFee.$gte = Number(req.query.minFee);
+      if (req.query.maxFee) query.admissionFee.$lte = Number(req.query.maxFee);
+    }
+  }
+
+  if (typeLower === 'restaurant') {
+    if (req.query.cuisineType) {
+      query.cuisineType = { $regex: escapeRegex(req.query.cuisineType), $options: 'i' };
+    }
+    if (req.query.minPrice || req.query.maxPrice) {
+      query.price = {};
+      if (req.query.minPrice) query.price.$gte = Number(req.query.minPrice);
+      if (req.query.maxPrice) query.price.$lte = Number(req.query.maxPrice);
+    }
+  }
+
+  if (typeLower === 'cafe') {
+    if (req.query.minPrice || req.query.maxPrice) {
+      query.price = {};
+      if (req.query.minPrice) query.price.$gte = Number(req.query.minPrice);
+      if (req.query.maxPrice) query.price.$lte = Number(req.query.maxPrice);
+    }
+  }
+
+  const places = await Model.find(query).populate('city', 'name');
   res.json({
     total: places.length,
     places

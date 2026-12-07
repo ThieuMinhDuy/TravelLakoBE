@@ -133,6 +133,18 @@ test('legacy HTTP requests retain the full list envelope without pagination fiel
   assert.equal(capture().getOptions().limit, undefined);
 });
 
+test('legacy filters retain their original semantics without paginated validation or sorting', async () => {
+  const capture = stubList(Hotel, [], 0);
+  const { status, body } = await request('/hotel?city=legacy-id&stars=&minPrice=&search=%20Hotel%20');
+  assert.equal(status, 200);
+  assert.deepEqual(body, { total: 0, places: [] });
+  assert.deepEqual(capture().getFilter(), {
+    city: 'legacy-id', name: { $regex: ' Hotel ', $options: 'i' },
+  });
+  assert.deepEqual(capture().getOptions(), {});
+  assert.equal(capture().mongooseOptions().lean, undefined);
+});
+
 test('combined HTTP list paginates after merging all sources and retains each item kind', async () => {
   let pipeline;
   mock.method(Attraction, 'aggregate', async (stages) => {
@@ -175,7 +187,7 @@ test('HTTP validation returns 400 before querying MongoDB, including repeated pa
   mock.method(console, 'error', () => {});
   const find = mock.method(Hotel, 'find', () => { throw new Error('must not query database'); });
   const aggregate = mock.method(Attraction, 'aggregate', () => { throw new Error('must not aggregate'); });
-  for (const path of ['/hotel?page=0', '/hotel?page=1&page=2', '/hotel?stars=abc', '/all?limit=101', '/all?minPrice=20&maxPrice=10']) {
+  for (const path of ['/hotel?page=0', '/hotel?page=1&page=2', '/hotel?page=1&stars=abc', '/all?limit=101', '/all?minPrice=20&maxPrice=10']) {
     const { status, body } = await request(path);
     assert.equal(status, 400, path);
     assert.equal(body.code, 'VALIDATION_ERROR', path);
