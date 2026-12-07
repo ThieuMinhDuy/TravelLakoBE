@@ -4,10 +4,7 @@ import { parsePagination } from '../../utils/pagination.js';
 import { getExploreSort } from '../../utils/exploreSort.js';
 import { exploreSources, unionExploreSources, exploreCityStages } from '../../utils/exploreQuery.js';
 import { HttpError, ERROR_CODES } from '../../utils/httpError.js';
-
-export const EXPLORE_LABELS = Object.freeze({
-  attraction: 'Điểm tham quan', hotel: 'Khách sạn', restaurant: 'Nhà hàng', cafe: 'Quán cà phê',
-});
+import { EXPLORE_LABELS } from '../../utils/explorePresentation.js';
 
 const getExploreHome = asyncHandler(async (req, res) => {
   const { limit } = parsePagination({ limit: req.query.limit ?? '6' }, { required: true });
