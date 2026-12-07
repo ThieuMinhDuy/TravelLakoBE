@@ -1,12 +1,36 @@
 import express from 'express';
-import { getPlaces, getPlaceById, globalSearch } from '../../controllers/customer/placeController.js';
+import { getPlaces, getAllPlaces, getPlaceById, globalSearch } from '../../controllers/customer/placeController.js';
 
 const router = express.Router();
 
 /**
  * @swagger
  * components:
+ *   parameters:
+ *     PlacePage:
+ *       in: query
+ *       name: page
+ *       schema: { type: integer, minimum: 1, default: 1 }
+ *       description: Trang cần lấy. Gửi page hoặc limit để bật phân trang cho API theo loại.
+ *     PlaceLimit:
+ *       in: query
+ *       name: limit
+ *       schema: { type: integer, minimum: 1, maximum: 100, default: 12 }
+ *       description: Số địa điểm mỗi trang, tối đa 100.
  *   schemas:
+ *     PaginatedPlaces:
+ *       type: object
+ *       required: [total, places, page, limit, totalPages, hasNextPage, hasPreviousPage]
+ *       properties:
+ *         total: { type: integer, minimum: 0, description: Tổng số địa điểm khớp bộ lọc trước khi chia trang }
+ *         page: { type: integer, minimum: 1 }
+ *         limit: { type: integer, minimum: 1, maximum: 100 }
+ *         totalPages: { type: integer, minimum: 0 }
+ *         hasNextPage: { type: boolean }
+ *         hasPreviousPage: { type: boolean }
+ *         places:
+ *           type: array
+ *           items: { type: object }
  *     Attraction:
  *       type: object
  *       properties:
@@ -174,11 +198,68 @@ router.get('/search', globalSearch);
 
 /**
  * @swagger
+ * /places/all:
+ *   get:
+ *     summary: Phân trang chung trên cả 4 loại địa điểm
+ *     description: |
+ *       Luôn phân trang, mặc định page=1 và limit=12. Sắp xếp _id tăng dần, trùng _id thì kind tăng dần.
+ *       Mỗi địa điểm có kind (attraction, hotel, restaurant, cafe) và city dạng { _id, name } hoặc null.
+ *       minPrice/maxPrice áp dụng cho cả 4 loại; minFee/maxFee nếu có sẽ thay khoảng giá của attraction.
+ *       stars chỉ lọc hotel; cuisineType chỉ lọc restaurant, các loại khác vẫn được giữ.
+ *       Trang vượt totalPages trả places rỗng, không tự đổi page. Không có kết quả thì totalPages=0.
+ *     tags: [Places]
+ *     parameters:
+ *       - $ref: '#/components/parameters/PlacePage'
+ *       - $ref: '#/components/parameters/PlaceLimit'
+ *       - in: query
+ *         name: city
+ *         schema: { type: string }
+ *       - in: query
+ *         name: search
+ *         schema: { type: string, maxLength: 200 }
+ *       - in: query
+ *         name: minPrice
+ *         schema: { type: number, minimum: 0 }
+ *       - in: query
+ *         name: maxPrice
+ *         schema: { type: number, minimum: 0 }
+ *       - in: query
+ *         name: minFee
+ *         schema: { type: number, minimum: 0 }
+ *       - in: query
+ *         name: maxFee
+ *         schema: { type: number, minimum: 0 }
+ *       - in: query
+ *         name: stars
+ *         schema: { type: integer, minimum: 1, maximum: 5 }
+ *       - in: query
+ *         name: cuisineType
+ *         schema: { type: string, maxLength: 100 }
+ *     responses:
+ *       200:
+ *         description: Danh sách được lọc và phân trang tại database, không chia riêng từng loại rồi gộp.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/PaginatedPlaces'
+ *       400:
+ *         description: Tham số phân trang hoặc bộ lọc không hợp lệ (VALIDATION_ERROR).
+ */
+router.get('/all', getAllPlaces);
+
+/**
+ * @swagger
  * /places/{type}:
  *   get:
  *     summary: Lấy danh sách địa điểm theo phân loại (attraction, hotel, restaurant, cafe) kèm bộ lọc
+ *     description: |
+ *       Khi gửi page hoặc limit, trả PaginatedPlaces, sắp xếp _id tăng dần.
+ *       Không gửi cả hai thì giữ response cũ { total, places } chứa toàn bộ kết quả đã lọc.
+ *       Trang vượt totalPages trả places rỗng; không có kết quả thì totalPages=0.
  *     tags: [Places]
  *     parameters:
+ *       - $ref: '#/components/parameters/PlacePage'
+ *       - $ref: '#/components/parameters/PlaceLimit'
  *       - in: path
  *         name: type
  *         required: true
@@ -205,12 +286,12 @@ router.get('/search', globalSearch);
  *         name: minPrice
  *         schema:
  *           type: number
- *         description: Giá thấp nhất (chỉ cho hotel)
+ *         description: Giá thấp nhất (hotel, restaurant, cafe)
  *       - in: query
  *         name: maxPrice
  *         schema:
  *           type: number
- *         description: Giá cao nhất (chỉ cho hotel)
+ *         description: Giá cao nhất (hotel, restaurant, cafe)
  *       - in: query
  *         name: minFee
  *         schema:
@@ -226,16 +307,6 @@ router.get('/search', globalSearch);
  *         schema:
  *           type: string
  *         description: Loại ẩm thực (chỉ cho restaurant)
- *       - in: query
- *         name: minPrice
- *         schema:
- *           type: number
- *         description: Giá thấp nhất (cho restaurant, cafe)
- *       - in: query
- *         name: maxPrice
- *         schema:
- *           type: number
- *         description: Giá cao nhất (cho restaurant, cafe)
  *     responses:
  *       200:
  *         description: Lấy danh sách thành công
@@ -246,10 +317,18 @@ router.get('/search', globalSearch);
  *               properties:
  *                 total:
  *                   type: integer
+ *                   description: Tổng số địa điểm khớp bộ lọc trước khi chia trang
+ *                 page: { type: integer, description: Chỉ có khi bật phân trang }
+ *                 limit: { type: integer, description: Chỉ có khi bật phân trang }
+ *                 totalPages: { type: integer, description: Chỉ có khi bật phân trang }
+ *                 hasNextPage: { type: boolean }
+ *                 hasPreviousPage: { type: boolean }
  *                 places:
  *                   type: array
  *                   items:
  *                     type: object
+ *       400:
+ *         description: Tham số phân trang hoặc bộ lọc không hợp lệ (VALIDATION_ERROR).
  */
 router.get('/:type', getPlaces);
 

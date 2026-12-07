@@ -148,6 +148,10 @@ router.get('/:itemType/:itemId', getPlaceReviews);
  * /reviews:
  *   post:
  *     summary: Viết đánh giá mới cho địa điểm (Yêu cầu Đăng nhập)
+ *     description: |
+ *       rating phải là sao nguyên 1–5; vẫn chấp nhận chuỗi số như "5" từ client cũ và lưu thành number.
+ *       comment phải là chuỗi có nội dung, được trim hai đầu rồi kiểm tra độ dài tối đa 2000 ký tự.
+ *       Không cắt ngắn nội dung quá dài. Dữ liệu sai được từ chối trước khi truy vấn địa điểm hoặc lưu review.
  *     tags: [Reviews]
  *     security:
  *       - cookieAuth: []
@@ -172,13 +176,22 @@ router.get('/:itemType/:itemId', getPlaceReviews);
  *                 type: integer
  *                 minimum: 1
  *                 maximum: 5
+ *                 description: Sao nguyên 1–5. Chuỗi số nguyên như "5" vẫn được hỗ trợ để tương thích client cũ.
  *               comment:
  *                 type: string
+ *                 minLength: 1
+ *                 pattern: '\S'
+ *                 description: Từ 1 đến 2000 ký tự sau khi trim khoảng trắng hai đầu; giữ nguyên xuống dòng bên trong.
+ *                 example: "Địa điểm đẹp, phục vụ tốt."
  *     responses:
  *       201:
  *         description: Viết đánh giá thành công
  *       400:
- *         description: Thiếu thông tin hoặc đã đánh giá trước đó
+ *         description: Thiếu trường (MISSING_FIELDS), sai sao/nội dung (VALIDATION_ERROR), hoặc đã đánh giá (REVIEW_EXISTS).
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  *       401:
  *         description: Chưa đăng nhập
  */
