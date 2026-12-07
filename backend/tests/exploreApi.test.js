@@ -78,3 +78,30 @@ test('Explore Swagger exposes the dedicated namespace and all sorting modes', ()
   assert.ok(swaggerSpec.paths['/places/{type}']);
   assert.ok(swaggerSpec.paths['/places/search']);
 });
+
+test('Explore detail returns original data with derived price and map metadata without writing', async () => {
+  const place = {
+    _id: '507f1f77bcf86cd799439011', name: 'Khách sạn', pricePerNight: 900000,
+    coordinates: { lat: 16, lng: 108 }, city: { _id: 'city-1', name: 'Đà Nẵng' },
+  };
+  mock.method(Hotel, 'findById', () => ({ populate: () => ({ lean: async () => place }) }));
+  const write = mock.method(Hotel, 'findByIdAndUpdate', () => { throw new Error('must not write'); });
+  const { status, body } = await get(`/hotel/${place._id}`);
+  assert.equal(status, 200);
+  assert.deepEqual(body.place, { ...place, kind: 'hotel' });
+  assert.equal(body.presentation.price.amount, 900000);
+  assert.equal(body.presentation.price.unit, 'night');
+  assert.equal(body.presentation.sharePath, `/places/hotel/${place._id}`);
+  assert.equal(new URL(body.presentation.directionsUrl).searchParams.get('destination'), '16,108');
+  assert.equal(write.mock.callCount(), 0);
+});
+
+test('Explore detail rejects invalid types and preserves PLACE_NOT_FOUND for missing records', async () => {
+  mock.method(console, 'error', () => {});
+  assert.equal((await get('/all/507f1f77bcf86cd799439011')).status, 400);
+  const invalid = await get('/hotel/invalid');
+  assert.equal(invalid.status, 404);
+  assert.equal(invalid.body.code, 'PLACE_NOT_FOUND');
+  mock.method(Hotel, 'findById', () => ({ populate: () => ({ lean: async () => null }) }));
+  assert.equal((await get('/hotel/507f1f77bcf86cd799439011')).status, 404);
+});

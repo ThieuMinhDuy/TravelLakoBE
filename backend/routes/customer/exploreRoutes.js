@@ -1,5 +1,5 @@
 import express from 'express';
-import { getExplorePlaces } from '../../controllers/customer/exploreController.js';
+import { getExplorePlaces, getExplorePlace } from '../../controllers/customer/exploreController.js';
 import { getExploreHome } from '../../controllers/customer/exploreHomeController.js';
 
 const router = express.Router();
@@ -60,4 +60,5 @@ router.get('/home', getExploreHome);
  *         description: Bộ lọc, sort hoặc phân trang không hợp lệ.
  */
 router.get('/places/:type', getExplorePlaces);
+router.get('/places/:type/:id', getExplorePlace);
 export default router;

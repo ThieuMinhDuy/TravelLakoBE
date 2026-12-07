@@ -1,9 +1,11 @@
 import asyncHandler from 'express-async-handler';
-import { matchPlaceType, INVALID_PLACE_TYPE_MESSAGE } from '../../utils/placeTypes.js';
+import mongoose from 'mongoose';
+import { getPlaceModel, matchPlaceType, INVALID_PLACE_TYPE_MESSAGE, PLACE_NOT_FOUND_MESSAGE } from '../../utils/placeTypes.js';
 import { getExploreSort } from '../../utils/exploreSort.js';
 import { parsePagination, paginationMetadata } from '../../utils/pagination.js';
 import { HttpError, ERROR_CODES } from '../../utils/httpError.js';
 import { exploreSources, unionExploreSources, exploreCityStages } from '../../utils/exploreQuery.js';
+import { explorePresentation } from '../../utils/explorePresentation.js';
 
 // Read-only Explore endpoint: no changes to schemas or existing places/profile/trip APIs.
 const getExplorePlaces = asyncHandler(async (req, res) => {
@@ -39,4 +41,16 @@ const getExplorePlaces = asyncHandler(async (req, res) => {
   res.json({ total, places: result?.places ?? [], ...paginationMetadata(total, pagination) });
 });
 
-export { getExplorePlaces };
+const getExplorePlace = asyncHandler(async (req, res) => {
+  const matched = matchPlaceType(req.params.type);
+  if (!matched) throw new HttpError(400, INVALID_PLACE_TYPE_MESSAGE, ERROR_CODES.INVALID_PLACE_TYPE);
+  const Model = getPlaceModel(matched);
+  const place = mongoose.isValidObjectId(req.params.id)
+    ? await Model.findById(req.params.id).populate('city', 'name image coordinates').lean()
+    : null;
+  if (!place) throw new HttpError(404, PLACE_NOT_FOUND_MESSAGE, ERROR_CODES.PLACE_NOT_FOUND);
+  const kind = matched.toLowerCase();
+  res.json({ place: { ...place, kind }, presentation: explorePresentation(kind, place) });
+});
+
+export { getExplorePlaces, getExplorePlace };
