@@ -37,7 +37,9 @@ const trustProxy = process.env.TRUST_PROXY ?? (process.env.NODE_ENV === 'develop
 app.set('trust proxy', Number(trustProxy));
 
 app.use(cors({
-  origin: ['http://localhost:5173', process.env.FRONTEND_URL].filter(Boolean),
+  origin: ['http://localhost:5173',
+            'https://tripmate-umber.vercel.app', 
+            process.env.FRONTEND_URL].filter(Boolean),
   credentials: true,
 }));
 
