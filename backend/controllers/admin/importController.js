@@ -8,7 +8,7 @@ import Cafe from '../../models/cafeModel.js';
 import findCityByName from '../../utils/findCityByName.js';
 import { httpError, ERROR_CODES } from '../../utils/httpError.js';
 import { enrichImportedPlaces } from '../../utils/importEnrichment.js';
-import { buildOverpassQuery, geocodeCity, queryNominatimPlaces, queryOverpass } from '../../utils/osm.js';
+import { buildOverpassQuery, geocodeCity, queryNominatimPlaces, queryOverpass, queryPhotonPlaces } from '../../utils/osm.js';
 
 const DEFAULT_IMPORT_LIMIT = 30;
 const MAX_IMPORT_LIMIT = 50;
@@ -238,7 +238,7 @@ const importFromOSM = asyncHandler(async (req, res) => {
   }
 
   // 2. Lấy địa điểm quanh thành phố (bán kính khoảng 5-10km) từ Overpass.
-  //    Overpass quá tải / quá hạn chót thì chuyển sang nguồn dự phòng Nominatim (ít địa điểm hơn, không có khu vực).
+  //    Overpass quá tải / lỗi -> chuyển sang Photon, nếu Photon lỗi hoặc không có kết quả -> Nominatim.
   const perTypeFetch = Math.min(perTypeLimit * FETCH_MULTIPLIER, MAX_FETCH_PER_TYPE);
   let elements;
   let source = 'overpass';
@@ -246,9 +246,18 @@ const importFromOSM = asyncHandler(async (req, res) => {
     ({ elements } = await queryOverpass(buildOverpassQuery(coordinates, perTypeFetch)));
   } catch (err) {
     if (err?.code !== ERROR_CODES.OSM_UNAVAILABLE) throw err;
-    console.warn('[Import Tool] Overpass không trả kết quả, chuyển sang nguồn dự phòng Nominatim');
-    elements = await queryNominatimPlaces(coordinates, perTypeFetch);
+    console.warn('[Import Tool] Overpass không trả kết quả, chuyển sang nguồn dự phòng Photon');
     source = 'nominatim';
+    try {
+      elements = await queryPhotonPlaces(coordinates, perTypeFetch);
+    } catch (photonErr) {
+      if (photonErr?.code !== ERROR_CODES.OSM_UNAVAILABLE) throw photonErr;
+      console.warn('[Import Tool] Photon không trả kết quả, chuyển sang nguồn dự phòng Nominatim');
+      elements = [];
+    }
+    if (!elements.length) {
+      elements = await queryNominatimPlaces(coordinates, perTypeFetch);
+    }
   }
 
   // 3. Lấy được địa điểm rồi mới tạo thành phố mới
@@ -348,15 +357,15 @@ const importFromOSM = asyncHandler(async (req, res) => {
 
 // Danh sách 63 tỉnh thành và các địa danh du lịch phổ biến của Việt Nam
 const VIETNAM_CITIES = [
-  "An Giang", "Bà Rịa - Vũng Tàu", "Bắc Giang", "Bắc Kạn", "Bạc Liêu", "Bắc Ninh", "Bến Tre", "Bình Định", 
-  "Bình Dương", "Bình Phước", "Bình Thuận", "Cà Mau", "Cần Thơ", "Cao Bằng", "Đà Nẵng", "Đắk Lắk", 
-  "Đắk Nông", "Điện Biên", "Đồng Nai", "Đồng Tháp", "Gia Lai", "Hà Giang", "Hà Nam", "Hà Nội", 
-  "Hà Tĩnh", "Hải Dương", "Hải Phòng", "Hậu Giang", "Hòa Bình", "Hưng Yên", "Khánh Hòa", "Kiên Giang", 
-  "Kon Tum", "Lai Châu", "Lâm Đồng", "Lạng Sơn", "Lào Cai", "Long An", "Nam Định", "Nghệ An", 
-  "Ninh Bình", "Ninh Thuận", "Phú Thọ", "Phú Yên", "Quảng Bình", "Quảng Nam", "Quảng Ngãi", "Quảng Ninh", 
-  "Quảng Trị", "Sóc Trăng", "Sơn La", "Tây Ninh", "Thái Bình", "Thái Nguyên", "Thanh Hóa", "Thừa Thiên Huế", 
+  "An Giang", "Bà Rịa - Vũng Tàu", "Bắc Giang", "Bắc Kạn", "Bạc Liêu", "Bắc Ninh", "Bến Tre", "Bình Định",
+  "Bình Dương", "Bình Phước", "Bình Thuận", "Cà Mau", "Cần Thơ", "Cao Bằng", "Đà Nẵng", "Đắk Lắk",
+  "Đắk Nông", "Điện Biên", "Đồng Nai", "Đồng Tháp", "Gia Lai", "Hà Giang", "Hà Nam", "Hà Nội",
+  "Hà Tĩnh", "Hải Dương", "Hải Phòng", "Hậu Giang", "Hòa Bình", "Hưng Yên", "Khánh Hòa", "Kiên Giang",
+  "Kon Tum", "Lai Châu", "Lâm Đồng", "Lạng Sơn", "Lào Cai", "Long An", "Nam Định", "Nghệ An",
+  "Ninh Bình", "Ninh Thuận", "Phú Thọ", "Phú Yên", "Quảng Bình", "Quảng Nam", "Quảng Ngãi", "Quảng Ninh",
+  "Quảng Trị", "Sóc Trăng", "Sơn La", "Tây Ninh", "Thái Bình", "Thái Nguyên", "Thanh Hóa", "Thừa Thiên Huế",
   "Tiền Giang", "TP. Hồ Chí Minh", "Trà Vinh", "Tuyên Quang", "Vĩnh Long", "Vĩnh Phúc", "Yên Bái",
-  "Phú Quốc", "Hội An", "Nha Trang", "Đà Lạt", "Sa Pa", "Phan Thiết", "Vũng Tàu", "Quy Nhơn", 
+  "Phú Quốc", "Hội An", "Nha Trang", "Đà Lạt", "Sa Pa", "Phan Thiết", "Vũng Tàu", "Quy Nhơn",
   "Huế", "Sầm Sơn", "Đồ Sơn", "Côn Đảo", "Mũi Né", "Phan Rang", "Tuy Hòa", "Móng Cái", "Hạ Long"
 ];
 

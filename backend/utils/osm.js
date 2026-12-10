@@ -4,6 +4,7 @@
 // Các máy chủ Overpass công cộng rất hay quá tải (lúc trả trong 2 giây, lúc treo quá 100 giây, lúc báo 502 "at capacity",
 // lúc báo 429 theo IP), nên gọi song song nhiều máy chủ, máy chủ nào lỗi thì nghỉ rồi gọi lại, có hạn chót tổng.
 import { HttpError, ERROR_CODES } from './httpError.js';
+import { getVietnamCityCoords } from './vietnamCityCoords.js';
 
 const USER_AGENT = 'TripMatePlannerAgent/1.0';
 
@@ -62,35 +63,83 @@ const nominatimFetch = (url, timeoutMs) => {
   return result;
 };
 
+const geocodeWithPhoton = async (cityName, timeoutMs) => {
+  const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(`${cityName}, Vietnam`)}&limit=5`;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, {
+      headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' },
+      signal: controller.signal,
+    });
+    if (!res.ok) throw Object.assign(new Error(`HTTP ${res.status}`), { status: res.status });
+    const data = await res.json();
+    const features = Array.isArray(data?.features) ? data.features : [];
+    const match = features.find((f) => {
+      const [lng, lat] = f?.geometry?.coordinates || [];
+      const country = String(f?.properties?.countrycode || f?.properties?.country || '').toLowerCase();
+      return Number.isFinite(lat) && Number.isFinite(lng) && (!country || country === 'vn' || country.includes('viet'));
+    }) || features[0];
+    if (!match) return null;
+    const [lng, lat] = match.geometry?.coordinates || [];
+    return Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : null;
+  } finally {
+    clearTimeout(timer);
+  }
+};
+
 /**
  * Tìm tọa độ thành phố (giới hạn trong Việt Nam).
- * Không tìm thấy -> 400 GEOCODE_FAILED. Nominatim lỗi / treo quá 10 giây / trả về không phải JSON -> 503 OSM_UNAVAILABLE.
+ * Ưu tiên bảng tọa độ có sẵn cho các tỉnh/thành Việt Nam; nếu chưa có thì gọi Nominatim,
+ * lỗi Nominatim thì fallback sang Photon.
+ * Không tìm thấy -> 400 GEOCODE_FAILED. Cả Nominatim & Photon lỗi -> 503 OSM_UNAVAILABLE.
  * @returns {Promise<{ lat: number, lng: number }>}
  */
 export const geocodeCity = async (cityName) => {
+  const cached = getVietnamCityCoords(cityName);
+  if (cached) return cached;
+
   const url = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(`${cityName}, Vietnam`)}&format=json&limit=1`;
   const timeoutMs = envNumber('NOMINATIM_TIMEOUT_MS', 10000);
   const t0 = Date.now();
 
-  let data;
+  let data = null;
+  let nominatimErr = null;
   try {
     data = await nominatimFetch(url, timeoutMs);
   } catch (err) {
+    nominatimErr = err;
     const reason = isTimeout(err) ? `quá ${seconds(timeoutMs)}` : err.message;
-    console.warn(`[Import Tool] Nominatim lỗi sau ${seconds(Date.now() - t0)}: ${reason}`);
-    throw osmUnavailable();
+    console.warn(`[Import Tool] Nominatim geocode lỗi sau ${seconds(Date.now() - t0)}: ${reason}, thử Photon`);
   }
 
-  const lat = Number.parseFloat(data?.[0]?.lat);
-  const lng = Number.parseFloat(data?.[0]?.lon);
-  if (!Array.isArray(data) || !Number.isFinite(lat) || !Number.isFinite(lng)) {
+  if (!nominatimErr) {
+    const lat = Number.parseFloat(data?.[0]?.lat);
+    const lng = Number.parseFloat(data?.[0]?.lon);
+    if (Array.isArray(data) && Number.isFinite(lat) && Number.isFinite(lng)) {
+      return { lat, lng };
+    }
     throw new HttpError(
       400,
       `Không thể tìm thấy tọa độ cho thành phố "${cityName}". Vui lòng kiểm tra lại chính tả!`,
       ERROR_CODES.GEOCODE_FAILED,
     );
   }
-  return { lat, lng };
+
+  try {
+    const photonCoords = await geocodeWithPhoton(cityName, timeoutMs);
+    if (photonCoords) return photonCoords;
+  } catch (err) {
+    const reason = isTimeout(err) ? `quá ${seconds(timeoutMs)}` : err.message;
+    console.warn(`[Import Tool] Photon geocode lỗi: ${reason}`);
+    throw osmUnavailable();
+  }
+
+  throw new HttpError(
+    400,
+    `Không thể tìm thấy tọa độ cho thành phố "${cityName}". Vui lòng kiểm tra lại chính tả!`,
+    ERROR_CODES.GEOCODE_FAILED,
+  );
 };
 
 /**
@@ -110,15 +159,19 @@ nwr["tourism"~"^(attraction|museum|viewpoint)$"]["name"](${bbox})->.attractions;
 .attractions out center ${perTypeFetch};`;
 };
 
-/** Gọi 1 máy chủ Overpass. Lỗi HTTP, JSON hỏng hoặc Overpass báo lỗi trong "remark" đều tính là thất bại */
+/** Gọi 1 máy chủ Overpass. Lỗi HTTP, non-JSON hoặc Overpass báo lỗi trong "remark" đều tính là thất bại */
 const queryMirror = async (url, query, signal) => {
   const res = await fetch(url, {
     method: 'POST',
-    headers: { 'User-Agent': USER_AGENT },
+    headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' },
     body: new URLSearchParams({ data: query }),
     signal,
   });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const contentType = (res.headers.get('content-type') || '').toLowerCase();
+  if (contentType && !contentType.includes('json')) {
+    throw new Error(`Response không phải JSON (${contentType.split(';')[0]})`);
+  }
   const data = await res.json();
   if (!Array.isArray(data?.elements)) throw new Error('Response không có elements');
   // Overpass hết thời gian / hết bộ nhớ vẫn trả 200 kèm remark "runtime error", dữ liệu bị thiếu
@@ -143,16 +196,17 @@ const wait = (ms, signal) => new Promise((resolve) => {
  */
 export const queryOverpass = async (query, {
   mirrors = getOverpassMirrors(),
-  deadlineMs = envNumber('OVERPASS_DEADLINE_MS', 50000),
-  retryDelayMs = envNumber('OVERPASS_RETRY_DELAY_MS', 4000),
-  maxRetryDelayMs = envNumber('OVERPASS_MAX_RETRY_DELAY_MS', 15000),
+  deadlineMs = envNumber('OVERPASS_DEADLINE_MS', 25000),
+  maxAttempts = envNumber('OVERPASS_MAX_ATTEMPTS', 2),
+  retryDelayMs = envNumber('OVERPASS_RETRY_DELAY_MS', 3000),
+  maxRetryDelayMs = envNumber('OVERPASS_MAX_RETRY_DELAY_MS', 10000),
 } = {}) => {
   const controller = new AbortController();
   const startedAt = Date.now();
   const deadline = setTimeout(() => controller.abort(), deadlineMs);
 
   const worker = async (url) => {
-    for (let attempt = 1; !controller.signal.aborted; attempt++) {
+    for (let attempt = 1; attempt <= maxAttempts && !controller.signal.aborted; attempt++) {
       const t0 = Date.now();
       console.log(`[Import Tool] Overpass: gọi ${url} (lần ${attempt})`);
       try {
@@ -161,6 +215,10 @@ export const queryOverpass = async (query, {
         return { elements: data.elements, mirror: url };
       } catch (err) {
         if (controller.signal.aborted) break; // hết hạn chót, hoặc máy chủ khác đã trả kết quả
+        if (attempt >= maxAttempts) {
+          console.warn(`[Import Tool] Overpass: ${url} lỗi sau ${seconds(Date.now() - t0)}: ${err.message}; dừng thử mirror này`);
+          break;
+        }
         const delay = Math.min(retryDelayMs * 1.5 ** (attempt - 1), maxRetryDelayMs);
         console.warn(`[Import Tool] Overpass: ${url} lỗi sau ${seconds(Date.now() - t0)}: ${err.message}; gọi lại sau ${seconds(delay)}`);
         await wait(delay, controller.signal);
@@ -265,5 +323,107 @@ export const queryNominatimPlaces = async ({ lat, lng }, perTypeFetch, {
     throw osmUnavailable();
   }
   console.log(`[Import Tool] Nominatim (dự phòng): ${elements.length} địa điểm sau ${seconds(Date.now() - startedAt)}`);
+  return elements;
+};
+
+const PHOTON_SEARCHES = [
+  {
+    q: 'hotel',
+    accept: (p) => p.osm_key === 'tourism' && ['hotel', 'hostel', 'guest_house', 'motel'].includes(p.osm_value),
+    tags: () => ({ tourism: 'hotel' }),
+  },
+  {
+    q: 'restaurant',
+    accept: (p) => p.osm_key === 'amenity' && p.osm_value === 'restaurant',
+    tags: () => ({ amenity: 'restaurant' }),
+  },
+  {
+    q: 'cafe',
+    accept: (p) => p.osm_key === 'amenity' && p.osm_value === 'cafe',
+    tags: () => ({ amenity: 'cafe' }),
+  },
+  ...['attraction', 'museum', 'viewpoint'].map((type) => ({
+    q: type,
+    accept: (p) => p.osm_key === 'tourism' && p.osm_value === type,
+    tags: () => ({ tourism: type }),
+  })),
+];
+
+/**
+ * Nguồn dự phòng nhanh khi Overpass không trả kết quả: tìm địa điểm quanh tọa độ thành phố bằng Photon (dữ liệu OSM).
+ * Lọc trong khung `offset` (cùng bán kính với Overpass) và chuẩn hóa về cấu trúc phần tử Overpass.
+ * @returns {Promise<object[]>}
+ */
+export const queryPhotonPlaces = async ({ lat, lng }, perTypeFetch, {
+  offset = 0.05,
+  deadlineMs = envNumber('PHOTON_FALLBACK_DEADLINE_MS', 20000),
+  timeoutMs = envNumber('PHOTON_TIMEOUT_MS', 8000),
+} = {}) => {
+  const startedAt = Date.now();
+  const limit = Math.min(Math.max(perTypeFetch, 20), 50);
+  const elements = [];
+  const seen = new Set();
+  let succeeded = 0;
+
+  for (const search of PHOTON_SEARCHES) {
+    const remaining = deadlineMs - (Date.now() - startedAt);
+    if (remaining <= 0) break;
+
+    const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(search.q)}`
+      + `&lat=${coord(lat)}&lon=${coord(lng)}&limit=${limit}`;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), Math.min(timeoutMs, remaining));
+    const t0 = Date.now();
+
+    try {
+      const res = await fetch(url, {
+        headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' },
+        signal: controller.signal,
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      const features = Array.isArray(data?.features) ? data.features : null;
+      if (!features) throw new Error('Response không có features');
+
+      succeeded++;
+      for (const f of features) {
+        const props = f?.properties || {};
+        const [fLng, fLat] = f?.geometry?.coordinates || [];
+        const name = typeof props.name === 'string' ? props.name.trim() : '';
+        if (!name || !Number.isFinite(fLat) || !Number.isFinite(fLng)) continue;
+        if (Math.abs(fLat - lat) > offset || Math.abs(fLng - lng) > offset) continue;
+        if (!search.accept(props)) continue;
+
+        const dedupKey = `${props.osm_type || 'N'}:${props.osm_id || `${name}:${fLat}:${fLng}`}`;
+        if (seen.has(dedupKey)) continue;
+        seen.add(dedupKey);
+
+        elements.push({
+          type: 'node',
+          id: props.osm_id ?? dedupKey,
+          lat: fLat,
+          lon: fLng,
+          tags: {
+            name,
+            'addr:street': props.street,
+            'addr:housenumber': props.housenumber,
+            ...search.tags(props),
+          },
+        });
+      }
+      console.log(`[Import Tool] Photon "${search.q}": ${features.length} kết quả sau ${seconds(Date.now() - t0)}`);
+    } catch (err) {
+      const reason = isTimeout(err) ? 'quá thời gian' : err.message;
+      console.warn(`[Import Tool] Photon "${search.q}" lỗi sau ${seconds(Date.now() - t0)}: ${reason}`);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  if (!succeeded) {
+    console.warn(`[Import Tool] Photon (dự phòng): không lần tìm nào thành công (${seconds(Date.now() - startedAt)})`);
+    throw osmUnavailable();
+  }
+  console.log(`[Import Tool] Photon (dự phòng): ${elements.length} địa điểm sau ${seconds(Date.now() - startedAt)}`);
   return elements;
 };
